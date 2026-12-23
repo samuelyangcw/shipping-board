@@ -322,6 +322,26 @@ textarea.inp{min-height:88px;resize:vertical}
 .go.light{box-shadow:inset 0 1px 0 #fff}
 .printbar button{box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 4px 14px rgba(0,0,0,.14)}
 
+/* 往下滑時標題收起來，只留數字和平台篩選，多留空間看照片 */
+.top{top:calc(env(safe-area-inset-top) + 8px - max(14px,env(safe-area-inset-top)) - 83px)}
+/* ---------- 卡片：照片優先 ---------- */
+.cnt{font-size:14px;font-weight:800}
+.card .item{gap:14px;align-items:center}
+.card .items{gap:12px;margin-top:14px}
+.card .item .pimg{width:92px;height:112px;border-radius:12px}
+.card .iname{font-size:16px;line-height:1.35;overflow-wrap:anywhere}
+.ivar{margin-top:4px;font-size:16px;font-weight:600;color:var(--ink2)}
+.iqty{flex:none;min-width:44px;text-align:center;font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}
+.iqty small{font-size:15px;font-weight:700;color:var(--ink2);margin-right:1px}
+.iqty.many{padding:6px 10px;border-radius:12px;background:var(--ink);color:#fff}
+.iqty.many small{color:#fff}
+.shipto{display:flex;align-items:center;gap:8px;margin-top:14px;font-size:14px;font-weight:600;color:var(--ink2)}
+.shipto svg{width:18px;height:18px;flex:none}
+.onum{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;margin-top:4px;font-size:13px;color:var(--ink2);text-align:left}
+.onum b{font:600 14px/1.2 ui-monospace,"SF Mono",Menlo,monospace;overflow-wrap:anywhere}
+.onum svg{width:15px;height:15px;flex:none}
+.card .go{margin-top:4px}
+.prow .pimg.sm{width:72px;height:88px;border-radius:10px}
 /* ---------- 小禮物 ---------- */
 .gift{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;margin-top:10px;padding:9px 12px;border:0;border-radius:12px;background:var(--surface);color:inherit;font:inherit;text-align:left;cursor:pointer}
 .gift .gi{font-size:19px;flex:none}
@@ -501,10 +521,26 @@ function catFor(name){
 }
 function thumb(name,cls){
   var c=catFor(name);
-  return c ? '<img class="pimg '+(cls||'')+'" loading="lazy" alt="" src="'+esc(c.t)+'" data-full="'+esc(c.f)+'" data-title="'+esc(c.n)+'">'
+  return c ? '<img class="pimg '+(cls||'')+'" loading="lazy" decoding="async" alt="" src="'+esc(c.f)+'" data-alt="'+esc(c.t)+'" data-full="'+esc(c.f)+'" data-title="'+esc(c.n)+'">'
            : '<span class="pimg ph '+(cls||'')+'">'+ICON.shirt+'</span>';
 }
-document.addEventListener('error',function(e){var t=e.target; if(t&&t.classList&&t.classList.contains('pimg')&&t.dataset.full&&t.src!==t.dataset.full){t.src=t.dataset.full}},true);
+document.addEventListener('error',function(e){var t=e.target; if(!t||!t.classList||!t.classList.contains('pimg')) return;
+  if(t.dataset.alt){ var u=t.dataset.alt; t.removeAttribute('data-alt'); t.src=u; return; }
+  var s=document.createElement('span'); s.className=t.className+' ph'; s.innerHTML=ICON.shirt; t.replaceWith(s); },true);
+/* 「商品名 款式」拆成兩行；尾巴太長就不拆，避免拆錯 */
+function splitName(n){ var i=n.lastIndexOf(' '), a=n.slice(0,i).trim(), b=n.slice(i+1).trim(); return i>0&&a.length>=3&&b.length<=8?[a,b]:[n,'']; }
+function itemHTML(it){
+  var l=locOf(it.name), p=splitName(it.name);
+  return '<div class="item">'+thumb(it.name)+'<div class="itx"><div class="iname">'+esc(p[0])+'</div>'+(p[1]?'<div class="ivar">'+esc(p[1])+'</div>':'')+(l?'<div class="imeta"><span class="loc">'+esc(l)+'</span></div>':'')+'</div>'+
+    '<div class="iqty'+(it.qty>1?' many':'')+'"><small>×</small>'+it.qty+'</div></div>';
+}
+/* 備註分兩種：配送資訊平淡顯示；客人真的有寫的才用黃底提醒 */
+function noteHTML(note){
+  var ship=[], memo=[];
+  String(note||'').split('\n').forEach(function(x){ x=x.trim(); if(!x) return; if(/^配送：/.test(x)) ship.push(x.slice(3)); else memo.push(x.replace(/^(訂單備註|客人備註)：/,'')); });
+  return (ship.length?'<div class="shipto">'+ICON.truck+'<span>'+esc(ship.join(' '))+'</span></div>':'')+
+    (memo.length?'<div class="note"><b>備註 </b>'+esc(memo.join('\n'))+'</div>':'');
+}
 function syncCatalog(ver){
   if(!ver || ver===state.catalog.ver || syncCatalog._busy) return;
   syncCatalog._busy=true;
@@ -668,13 +704,11 @@ function cardHTML(o,newIdx){
     '<div class="bar" style="background:'+p.bar+'"></div>'+
     '<div class="c-head"><span class="tag" style="background:'+p.color+';color:'+p.ink+'">'+p.name+'</span>'+
     (o.urgent&&o.status<3?'<span class="tag red">急單</span>':'')+(isLate(o)||isOld(o)?'<span class="tag overdue">已等 '+Math.floor(ageDays(o))+' 天</span>':'')+dueTag(o)+
-    '<span class="age">'+(o.status>=3?ago(shipAt(o))+' 出貨':isPacked(o)&&last?when(last.at)+' 包好':ago(o.createdAt))+'</span></div>'+
-    '<div class="ono-row"><span class="ono">'+esc(o.orderNo||'（未填編號）')+'</span>'+(o.orderNo?'<button class="icon-btn" data-act="copy" aria-label="複製編號">'+ICON.copy+'</button>':'')+'</div>'+
-    (items.length?'<div class="items">'+items.map(function(it){var l=locOf(it.name);return '<div class="item">'+thumb(it.name)+'<div class="itx"><div class="iname">'+esc(it.name)+'</div><div class="imeta">'+(l?'<span class="loc">'+esc(l)+'</span>':'')+'<span class="iq">× '+it.qty+'</span></div></div></div>'}).join('')+'</div>':'')+
-    (o.note?'<div class="note"><b>備註 </b>'+esc(o.note)+'</div>':'')+
+    ''+(items.length?'<span class="cnt">共 '+items.reduce(function(a,x){return a+x.qty},0)+' 件</span>':'')+'<span class="age">'+(o.status>=3?ago(shipAt(o))+' 出貨':isPacked(o)&&last?when(last.at)+' 包好':ago(o.createdAt))+'</span></div>'+
+    ''+(items.length?'<div class="items">'+items.map(itemHTML).join('')+'</div>':'')+
+    noteHTML(o.note)+
     whoHTML(o)+giftHTML(o)+
-    '<div class="prog-l"><span>'+(last&&isTodo(o)?esc(last.s)+' · '+esc(last.by)+' '+when(last.at):'')+'</span>'+
-    ((o.photos||[]).length?'<span></span>':'')+'</div>';
+    (o.orderNo?'<button class="onum" data-act="copy" aria-label="複製訂單編號"><span>訂單編號</span><b>'+esc(o.orderNo)+'</b>'+ICON.copy+'</button>':'');
   if(isTodo(o)){
     h += '<button class="go" data-act="ship">'+ICON.check+'已包好</button>'+
       '<div class="sub">'+(isAdmin()?'<button data-act="urgent" class="'+(o.urgent?'u-on':'')+'">'+(o.urgent?'取消急單':'急單')+'</button>':'')+adminBtn(o)+'<button data-act="edit">詳細</button></div>';
@@ -904,7 +938,7 @@ function catalogSheet(){
   var c=state.catalog;
   openSheet('<h2>商品同步</h2><div class="hint">從官網抓所有商品、每個顏色/款式和對應的照片。每天清晨會自動同步一次；剛上新品想馬上更新，就按下面的按鈕。</div>'+
     '<div class="lbl">目前 '+c.items.length+' 件'+(c.ver?' · '+when(c.ver)+' 更新':'')+'</div>'+
-    '<div class="catgrid">'+c.items.slice(0,24).map(function(x){return '<img class="pimg" loading="lazy" src="'+esc(x.t)+'" data-full="'+esc(x.f)+'" data-title="'+esc(x.n)+'">'}).join('')+'</div>'+
+    '<div class="catgrid">'+c.items.slice(0,24).map(function(x){return '<img class="pimg" loading="lazy" src="'+esc(x.f)+'" data-full="'+esc(x.f)+'" data-title="'+esc(x.n)+'">'}).join('')+'</div>'+
     '<div class="row2"><button class="btn-ghost" id="kBack">返回</button><button class="btn-main" id="kGo">立即同步官網商品</button></div>');
   $('kBack').onclick=menu;
   $('kGo').onclick=function(){ var b=this; b.disabled=true; b.textContent='抓取中，約 1 分鐘…';
