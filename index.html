@@ -322,6 +322,20 @@ textarea.inp{min-height:88px;resize:vertical}
 .go.light{box-shadow:inset 0 1px 0 #fff}
 .printbar button{box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 4px 14px rgba(0,0,0,.14)}
 
+/* ---------- 小禮物 ---------- */
+.gift{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;margin-top:10px;padding:9px 12px;border:0;border-radius:12px;background:var(--surface);color:inherit;font:inherit;text-align:left;cursor:pointer}
+.gift .gi{font-size:19px;flex:none}
+.gift .gt{flex:1;min-width:0}
+.gift b{display:block;font-size:15px}
+.gift small{display:block;font-size:13px;line-height:1.4;color:var(--ink2);overflow-wrap:anywhere}
+.gift .chev{color:var(--ink3);font-size:18px}
+.gchips{display:flex;flex-wrap:wrap;gap:8px}
+.gchips button{min-height:44px;padding:8px 14px;border:0;border-radius:12px;background:var(--surface);color:inherit;font:inherit;font-size:15px;font-weight:600;cursor:pointer}
+.gchips button small{margin-left:6px;font-size:12px;font-weight:500;opacity:.7}
+.gchips button.on{background:var(--ink);color:#fff}
+.gadd{display:flex;gap:8px;margin-top:10px}
+.gadd .inp{flex:1;min-width:0;margin:0}
+.gadd .btn-ghost{flex:none;border-radius:12px;font-weight:600;width:auto;padding:0 18px;margin:0}
 /* ---------- apple-design：無障礙設定 ---------- */
 /* 手機開了「減少動態效果」：拿掉滑動、彈跳，只留淡入淡出 */
 @media (prefers-reduced-motion: reduce){
@@ -658,7 +672,7 @@ function cardHTML(o,newIdx){
     '<div class="ono-row"><span class="ono">'+esc(o.orderNo||'（未填編號）')+'</span>'+(o.orderNo?'<button class="icon-btn" data-act="copy" aria-label="複製編號">'+ICON.copy+'</button>':'')+'</div>'+
     (items.length?'<div class="items">'+items.map(function(it){var l=locOf(it.name);return '<div class="item">'+thumb(it.name)+'<div class="itx"><div class="iname">'+esc(it.name)+'</div><div class="imeta">'+(l?'<span class="loc">'+esc(l)+'</span>':'')+'<span class="iq">× '+it.qty+'</span></div></div></div>'}).join('')+'</div>':'')+
     (o.note?'<div class="note"><b>備註 </b>'+esc(o.note)+'</div>':'')+
-    whoHTML(o)+
+    whoHTML(o)+giftHTML(o)+
     '<div class="prog-l"><span>'+(last&&isTodo(o)?esc(last.s)+' · '+esc(last.by)+' '+when(last.at):'')+'</span>'+
     ((o.photos||[]).length?'<span></span>':'')+'</div>';
   if(isTodo(o)){
@@ -671,6 +685,44 @@ function cardHTML(o,newIdx){
     h += '<div class="sub"><button data-act="unship">改回已包好</button><button data-act="edit">詳細</button></div>';
   }
   return h+'</div>';
+}
+
+/* ---------- 小禮物 ---------- */
+function giftDate(t){ var d=new Date(t), y=d.getFullYear(); return (y!==new Date().getFullYear()?y+'/':'')+(d.getMonth()+1)+'/'+d.getDate(); }
+function giftHistText(o){
+  var h=o.giftHist||[];
+  if(h.length) return '收過：'+h.slice(0,3).map(function(g){return g.n.join('、')+'（'+giftDate(g.at)+'）'}).join('、')+(h.length>3?' 等 '+h.length+' 次':'');
+  if(!o.cust) return '認不出是哪位客人，查不到以前的紀錄';
+  return o.otherOrders?'買過 '+o.otherOrders+' 次，沒有送禮紀錄':'第一次出現的客人';
+}
+function giftHTML(o){
+  var now=(o.gifts||[]).map(function(g){return g.n});
+  return '<button class="gift'+(now.length?' on':'')+'" data-act="gift"><span class="gi">🎁</span><span class="gt"><b>'+(now.length?'這次送：'+esc(now.join('、')):'記錄小禮物')+'</b>'+
+    '<small>'+(o.custName?esc(o.custName)+' · ':'')+esc(giftHistText(o))+'</small></span><span class="chev">›</span></button>';
+}
+function giftSheet(o){
+  var pick={}, names=(state.giftNames||[]).slice();
+  (o.gifts||[]).forEach(function(g){ pick['$'+g.n]=1; if(names.indexOf(g.n)<0) names.unshift(g.n); });
+  var got={}; (o.giftHist||[]).forEach(function(h){ h.n.forEach(function(n){ got['$'+n]=(got['$'+n]||0)+1; }); });
+  var h=o.giftHist||[];
+  openSheet('<h2>小禮物</h2><div class="hint">'+(o.custName?esc(o.custName)+' · ':'')+'這是店裡自己看的紀錄，客人看不到</div>'+
+    '<div class="lbl">這次送什麼？</div><div class="gchips" id="gCh"></div>'+
+    '<div class="gadd"><input class="inp" id="gNew" maxlength="30" placeholder="其他禮物，輸入名稱" autocomplete="off"><button class="btn-ghost" id="gAdd">加入</button></div>'+
+    '<div class="lbl">這位客人收過的小禮物</div>'+
+    (h.length?'<div class="dcard"><div class="tl">'+h.map(function(g){return '<div class="tli"><i></i><div><b>'+esc(g.n.join('、'))+'</b><span>'+giftDate(g.at)+' · '+esc((PLATFORMS[g.platform]||{name:'其他'}).name)+' …'+esc(g.no)+'</span></div></div>'}).join('')+'</div></div>'
+      :'<div class="hint">'+esc(giftHistText(o))+'</div>')+
+    '<div class="row2"><button class="btn-ghost" data-close>取消</button><button class="btn-main" id="gSave">儲存</button></div>');
+  function draw(){ $('gCh').innerHTML=names.length?names.map(function(n,i){return '<button data-g="'+i+'" class="'+(pick['$'+n]?'on':'')+'">'+esc(n)+(got['$'+n]?'<small>收過'+(got['$'+n]>1?' '+got['$'+n]+' 次':'')+'</small>':'')+'</button>'}).join(''):'<span class="hint">還沒有用過的禮物，先在下面輸入一個，下次就會出現在這裡</span>'; }
+  function add(){ var v=$('gNew').value.trim(); if(!v) return; if(names.indexOf(v)<0) names.unshift(v); pick['$'+v]=1; $('gNew').value=''; draw(); }
+  draw();
+  $('gCh').onclick=function(e){ var b=e.target.closest('[data-g]'); if(!b) return; var k='$'+names[+b.dataset.g]; if(pick[k]) delete pick[k]; else pick[k]=1; draw(); };
+  $('gAdd').onclick=add;
+  $('gNew').onkeydown=function(e){ if(e.key==='Enter'&&!e.isComposing){ e.preventDefault(); add(); } };
+  $('gSave').onclick=function(){
+    add(); var btn=this, list=names.filter(function(n){return pick['$'+n]}); btn.disabled=true; btn.textContent='儲存中…';
+    act('apiGift',o.id,list).then(function(){ closeSheet(); toast(list.length?'已記錄 '+list.join('、'):'已清除小禮物'); })
+      .catch(function(){ btn.disabled=false; btn.textContent='儲存'; });
+  };
 }
 
 /* ---------- pick list ---------- */
@@ -720,6 +772,7 @@ function apply(data){
   if(data.me){ state.me=data.me; lsSet('pb_me',JSON.stringify(data.me)); }
   if(data.settings) state.settings=data.settings;
   if(data.shelves) state.shelves=data.shelves;
+  if(data.giftNames) state.giftNames=data.giftNames;
   if('agentSeen' in data) state.agentSeen=data.agentSeen;
   if(data.now) state.skew=data.now-Date.now();
   pollPrint();
@@ -1066,6 +1119,7 @@ $('main').addEventListener('click',function(e){
     if(o.platform!=='web') copyText(o.orderNo).then(function(){toast('編號已複製，到賣貨便貼上搜尋')}); }
   else if(a==='print'){ if(o.platform!=='web'){ toast('賣貨便寄件單請用賣貨便後台印'); return; } o.print={state:'queued',at:Date.now()}; render(); act('apiPrint',id).then(function(){ toast('已送去列印'); pollPrint(); }).catch(noop); }
   else if(a==='urgent'){ if(!isAdmin()){ toast('只有老闆可以設定急單'); return; } o.urgent=!o.urgent; render(); act('apiUpdate',id,{urgent:o.urgent}).catch(noop); }
+  else if(a==='gift'){ giftSheet(o); }
   else if(a==='edit'){ orderDetail(o); }
 });
 document.addEventListener('touchstart',function(){},{passive:true});
