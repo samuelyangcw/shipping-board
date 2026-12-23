@@ -15,7 +15,9 @@ self.addEventListener('activate', function (e) {
 self.addEventListener('fetch', function (e) {
   var req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
-  e.respondWith(fetch(req).then(function (res) {
+  // 網頁本身一定向伺服器確認有沒有新版，不沿用瀏覽器存的舊檔（GitHub 預設會讓它沿用 10 分鐘）
+  var page = req.mode === 'navigate';
+  e.respondWith((page ? fetch(req.url, { cache: 'no-cache' }) : fetch(req)).then(function (res) {
     if (res && res.ok) { var copy = res.clone(); caches.open(CACHE).then(function (c) { c.put(req, copy); }); }
     return res;
   }).catch(function () {
