@@ -504,7 +504,7 @@ var PLATFORMS = {
   myship: {name:'賣貨便', color:'var(--p-myship)', ink:'#fff', hex:'#00843D', bar:'linear-gradient(var(--p-711-o) 0 33%,var(--p-myship) 33% 67%,var(--p-711-r) 67%)',
            link:function(){return 'https://myship.7-11.com.tw/seller/order/DealWith'}}
 };
-var STEPS = ['待出貨','待出貨','待出貨','已寄出'];
+var STEPS = ['待出貨','待出貨','待出貨','已寄出','已取消'];
 var NEXT_LABEL = ['包好了','寄件單貼好了','拍封箱照並寄出'];
 var ICON = {
   copy:'<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg>',
@@ -712,7 +712,8 @@ function isOld(o){ return isTodo(o) && ageDays(o)>OLD_DAYS; }
 function isLate(o){ return isTodo(o) && ageDays(o)>LATE_DAYS && !isOld(o); }
 function isTodoNow(o){ return isTodo(o) && !isOld(o); }
 function isPacked(o){return o.status===1||o.status===2}
-function isShipped(o){return o.status>=3}
+function isShipped(o){return o.status===3}
+function isCancelled(o){return o.status===4}
 function shipAt(o){ var h=o.history||[]; for(var i=h.length-1;i>=0;i--){ if(h[i].s==='已寄出') return h[i].at; } return o.updatedAt; }
 function dayLabel(t){ var d=new Date(t), k=ymd(d), n=new Date(); if(k===ymd(n)) return '今天'; var y=new Date(n.getTime()-86400000); if(k===ymd(y)) return '昨天'; return (d.getMonth()+1)+'月'+d.getDate()+'日 星期'+WEEK[d.getDay()]; }
 var WEEK='日一二三四五六';
@@ -775,7 +776,7 @@ function render(){
   if(state.view==='pick') return renderPick();
   var done = state.view==='done', packedV = state.view==='packed';
   var rows = state.orders.filter(function(o){
-    if(state.sf==='over'){ if(isShipped(o)||dueOf(o)!=='over') return false; }
+    if(state.sf==='over'){ if(o.status>=3||dueOf(o)!=='over') return false; }
     else if(state.sf==='shipToday'){ if(!(isShipped(o)&&isToday(o.updatedAt))) return false; }
     else if(!(done?isShipped(o):packedV?isPacked(o):isTodo(o))) return false;
     return state.pf==='all' || o.platform===state.pf;
@@ -786,7 +787,8 @@ function render(){
       return (b.urgent-a.urgent) || ((rank[dueOf(a)]==null?3:rank[dueOf(a)])-(rank[dueOf(b)]==null?3:rank[dueOf(b)])) || (b.createdAt-a.createdAt);
     });
   } else rows.sort(function(a,b){return shipAt(b)-shipAt(a)});
-  if(!rows.length && !(state.view==='ship'&&!state.sf&&state.orders.some(isOld))){
+  var gone = done&&!state.sf ? state.orders.filter(function(o){ return isCancelled(o)&&(state.pf==='all'||o.platform===state.pf); }) : [];
+  if(!rows.length && !gone.length && !(state.view==='ship'&&!state.sf&&state.orders.some(isOld))){
     paintPane(state.view,[{k:'empty',h:'<div class="empty"><div class="big">'+(done?'📭':packedV?'📦':'🎉')+'</div><b>'+(done?'最近 7 天沒有出貨的訂單':packedV?'沒有等著寄的包裹':'今天的貨都包好了')+'</b>'+(done?'':packedV?'包好的訂單會排在這裡，拿去超商寄':'官網、賣貨便的新訂單會自動出現在這裡')+'</div>'}]);
     return;
   }
@@ -806,6 +808,10 @@ function render(){
   if(old.length){
     out.push({k:'old',h:'<button class="oldbtn" data-oldtoggle>'+(state.showOld?'收起':'顯示')+' '+OLD_DAYS+' 天以前的 '+old.length+' 筆<span>多半已經寄出、只是沒標記，核對中</span></button>'});
     if(state.showOld) old.sort(function(a,b){return b.createdAt-a.createdAt}).forEach(one);
+  }
+  if(gone.length){
+    out.push({k:'gone',h:'<button class="oldbtn" data-gonetoggle>'+(state.showGone?'收起':'顯示')+'已取消的 '+gone.length+' 筆<span>不用出貨，最近 7 天取消的會列在這裡</span></button>'});
+    if(state.showGone) gone.sort(function(a,b){return b.updatedAt-a.updatedAt}).forEach(one);
   }
   paintPane(state.view,out);
 }
@@ -851,12 +857,12 @@ function cardHTML(o,newIdx){
   var items = parseItems(o.items);
   var h = '<div class="card'+(newIdx>=0?' new':'')+(o.urgent&&o.status<3?' urgent':'')+(isLate(o)?' late':'')+(isOld(o)?' old':'')+'" style="--i:'+Math.max(newIdx,0)+'" data-id="'+esc(o.id)+'">'+
     '<div class="bar" style="background:'+p.bar+'"></div>'+
-    '<div class="c-head"><span class="tag" style="background:'+p.color+';color:'+p.ink+'">'+p.name+'</span>'+
+    '<div class="c-head"><span class="tag" style="background:'+p.color+';color:'+p.ink+'">'+p.name+'</span>'+(isCancelled(o)?'<span class="tag gray">已取消</span>':'')+
     (o.urgent&&o.status<3?'<span class="tag red">急單</span>':'')+(isLate(o)||isOld(o)?'<span class="tag overdue">已等 '+Math.floor(ageDays(o))+' 天</span>':'')+dueTag(o)+
-    ''+(items.length?'<span class="cnt">共 '+items.reduce(function(a,x){return a+x.qty},0)+' 件</span>':'')+'<span class="age">'+(o.status>=3?ago(shipAt(o))+' 出貨':isPacked(o)&&last?when(last.at)+' 包好':ago(o.createdAt))+'</span></div>'+
+    ''+(items.length?'<span class="cnt">共 '+items.reduce(function(a,x){return a+x.qty},0)+' 件</span>':'')+'<span class="age">'+(isCancelled(o)?ago(o.updatedAt)+' 取消':isShipped(o)?ago(shipAt(o))+' 出貨':isPacked(o)&&last?when(last.at)+' 包好':ago(o.createdAt))+'</span></div>'+
     ''+(items.length?'<div class="items">'+items.map(itemHTML).join('')+'</div>':'')+
     noteHTML(o.note)+
-    whoHTML(o)+giftHTML(o)+
+    whoHTML(o)+(isCancelled(o)?'':giftHTML(o))+
     (o.orderNo?'<button class="onum" data-act="copy" aria-label="複製訂單編號"><span>訂單編號</span><b>'+esc(o.orderNo)+'</b>'+ICON.copy+'</button>':'');
   if(isTodo(o)){
     h += '<button class="go" data-act="ship">'+ICON.check+'已包好</button>'+
@@ -864,6 +870,8 @@ function cardHTML(o,newIdx){
   } else if(isPacked(o)){
     h += printHTML(o)+'<button class="go" data-act="shipped">'+ICON.truck+'已出貨</button>'+
       '<div class="sub"><button data-act="unpack">改回待包貨</button>'+adminBtn(o)+'<button data-act="edit">詳細</button></div>';
+  } else if(isCancelled(o)){
+    h += '<div class="sub"><button data-act="unpack">改回待包貨</button>'+adminBtn(o)+'<button data-act="edit">詳細</button></div>';
   } else {
     h += '<div class="sub"><button data-act="unship">改回已包好</button><button data-act="edit">詳細</button></div>';
   }
@@ -982,7 +990,7 @@ function whenStill(fn){
 function getQ(){ try{ return JSON.parse(lsGet('pb_q')||'[]'); }catch(e){ return []; } }
 function setQ(q){ lsSet('pb_q',JSON.stringify(q)); }
 function overlayQ(){ getQ().forEach(function(op){ var o=findOrder(op.id); if(!o||o.status===op.status) return; o.status=op.status; o.updatedAt=op.at;
-  var h={s:op.status>=3?'已寄出':op.status>=1?'已包好':'改回待包貨',by:op.by,at:op.at,pending:1}; if(op.code) h.code=op.code; o.history=(o.history||[]).concat([h]); }); }
+  var h={s:op.status===4?'已取消':op.status>=3?'已寄出':op.status>=1?'已包好':'改回待包貨',by:op.by,at:op.at,pending:1}; if(op.code) h.code=op.code; o.history=(o.history||[]).concat([h]); }); }
 function flushQ(){ var q=getQ(); if(!q.length||!state.token) return Promise.resolve();
   var op=q[0]; return serial(function(){ return call('apiSetStatus',op.id,op.status,op.code||''); }).then(function(){ setQ(getQ().slice(1)); return flushQ(); })
     .catch(function(e){
@@ -1171,11 +1179,11 @@ function openPeople(){ call('apiPeople').then(peopleSheet).catch(function(e){toa
 function orderDetail(o){
   var p=PLATFORMS[o.platform]||{name:o.platform==='shopee'?'蝦皮':esc(o.platform),color:'#888',ink:'#fff'};
   var items=parseItems(o.items), qty=items.reduce(function(a,it){return a+it.qty},0);
-  var st=isShipped(o)?['已出貨','green']:isPacked(o)?['已包好','dark']:['待包貨','gray'];
+  var st=isCancelled(o)?['已取消','gray']:isShipped(o)?['已出貨','green']:isPacked(o)?['已包好','dark']:['待包貨','gray'];
   var hist=(o.history||[]).slice().reverse();
   openSheet('<div class="dt">'+
     '<div class="c-head"><span class="tag" style="background:'+p.color+';color:'+p.ink+'">'+p.name+'</span>'+
-      (o.urgent&&!isShipped(o)?'<span class="tag red">急單</span>':'')+dueTag(o)+'<span class="tag st-'+st[1]+'">'+st[0]+'</span></div>'+
+      (o.urgent&&o.status<3?'<span class="tag red">急單</span>':'')+dueTag(o)+'<span class="tag st-'+st[1]+'">'+st[0]+'</span></div>'+
     '<div class="ono-row"><span class="ono">'+esc(o.orderNo||'（未填編號）')+'</span>'+(o.orderNo?'<button class="icon-btn" id="dCopy" aria-label="複製編號">'+ICON.copy+'</button>':'')+'</div>'+
     '<div class="dcard"><div class="dh">商品<span>共 '+qty+' 件</span></div>'+
       (items.length?'<div class="items">'+items.map(function(it){var l=locOf(it.name);return '<div class="item">'+thumb(it.name)+'<div class="itx"><div class="iname">'+esc(it.name)+'</div><div class="imeta">'+(l?'<span class="loc">'+esc(l)+'</span>':'')+'<span class="iq">× '+it.qty+'</span></div></div></div>'}).join('')+'</div>':'<div class="dempty">沒有商品資料</div>')+'</div>'+
@@ -1186,8 +1194,10 @@ function orderDetail(o){
       (hist.length?hist.map(function(h,i){return '<div class="tli'+(i===0?' now':'')+'"><i></i><div><b>'+esc(h.s)+'</b><span>'+esc(h.by||'')+' · '+when(h.at)+(h.code?' · 寄件單 …'+esc(String(h.code).slice(-6)):'')+(h.pending?' · 待同步':'')+'</span></div></div>'}).join(''):'<div class="dempty">還沒有紀錄</div>')+
     '</div></div>'+
     '<div class="row2"><button class="btn-ghost" data-close>關閉</button>'+(isAdmin()?'<button class="btn-main" id="dEdit">修改</button>':'')+'</div>'+
+    (o.status<3?'<div class="row2"><button class="btn-ghost" id="dCancel">客人取消了這筆訂單</button></div>':'')+
     (isAdmin()?'<div class="row2"><button class="btn-ghost" id="dDel" style="color:var(--red)">刪除這筆訂單</button></div>':'')+'</div>');
   if($('dEdit')) $('dEdit').onclick=function(){ orderForm(o); };
+  if($('dCancel')) $('dCancel').onclick=function(){ confirmCancel(o); };
   if($('dDel')) $('dDel').onclick=function(){ confirmDelete(o); };
   var c=$('dCopy'); if(c) c.onclick=function(){ copyText(o.orderNo).then(function(){toast('已複製 '+o.orderNo)}); };
 }
@@ -1252,13 +1262,18 @@ function orderForm(o){
 function openPhoto(u,title){
   openSheet('<h2>'+esc(title||'封箱照片')+'</h2><img src="'+u+'" style="width:100%;border-radius:14px;margin-top:10px"><div class="row2"><button class="btn-ghost" data-close>關閉</button></div>');
 }
+function confirmCancel(o){
+  openSheet('<h2>標成已取消？</h2><div class="hint">'+esc((PLATFORMS[o.platform]||{}).name)+' '+esc(o.orderNo)+'<br>這筆會從待包貨和揀貨清單移走，之後可以在「已出貨」最下面改回來。這裡只改內網，官網或賣貨便的訂單要到後台取消。</div>'+
+    '<div class="row2"><button class="btn-ghost" data-close>先不要</button><button class="btn-main" id="cYes">標成已取消</button></div>');
+  $('cYes').onclick=function(){ closeSheet(); quick(o.id,4,'已標成取消',true); };
+}
 function confirmDelete(o){
   openSheet('<h2>確定刪除？</h2><div class="hint">'+esc((PLATFORMS[o.platform]||{}).name)+' '+esc(o.orderNo)+'<br>刪除後無法復原。重複匯入的訂單才需要刪除；只是狀態按錯，用「改回」就好。</div>'+
     '<div class="row2"><button class="btn-ghost" data-close>不要刪</button><button class="btn-danger" id="dYes">刪除</button></div>');
   $('dYes').onclick=function(){closeSheet();act('apiDelete',o.id).then(function(){toast('已刪除')}).catch(noop)};
 }
 
-function setLocal(id,status){ var o=findOrder(id); if(!o) return null; var prev=o.status; o.status=status; o.updatedAt=Date.now(); o.history=(o.history||[]).concat([{s:status>=3?'已寄出':status>=1?'已包好':'改回待包貨',by:state.me?state.me.name:'',at:Date.now()}]); return prev; }
+function setLocal(id,status){ var o=findOrder(id); if(!o) return null; var prev=o.status; o.status=status; o.updatedAt=Date.now(); o.history=(o.history||[]).concat([{s:status===4?'已取消':status>=3?'已寄出':status>=1?'已包好':'改回待包貨',by:state.me?state.me.name:'',at:Date.now()}]); return prev; }
 function quick(id,status,msg,undoable,code){
   var prev=setLocal(id,status); if(prev===null) return; if(code){ var _o=findOrder(id); if(_o) _o.history[_o.history.length-1].code=code; } render(); state.syncing=(state.syncing||0)+1;
   serial(function(){ return call('apiSetStatus',id,status,code||''); }).then(function(d){ state.syncing--; if(!state.syncing) apply(d); })
@@ -1295,6 +1310,7 @@ $('stats').addEventListener('click',function(e){
 });
 $('main').addEventListener('click',function(e){ if(e.target.closest('[data-sfclear]')){ goTo({sf:null}); } });
 $('main').addEventListener('click',function(e){ if(e.target.closest('[data-oldtoggle]')){ state.showOld=!state.showOld; render(); } });
+$('main').addEventListener('click',function(e){ if(e.target.closest('[data-gonetoggle]')){ state.showGone=!state.showGone; render(); } });
 $('chips').addEventListener('click',function(e){var b=e.target.closest('[data-pf]');if(!b||state.pf===b.dataset.pf)return;goTo({pf:b.dataset.pf})});
 document.addEventListener('click',function(e){ var im=e.target.closest('img.pimg[data-full]'); if(im && !e.target.closest('.irow')){ e.stopPropagation(); openPhoto(im.dataset.full, im.dataset.title); } },true);
 $('main').addEventListener('click',function(e){
